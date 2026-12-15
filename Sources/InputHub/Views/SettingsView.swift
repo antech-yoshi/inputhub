@@ -1,3 +1,4 @@
+import AppCommon
 import AppKit
 import InputHubCore
 import SwiftUI
@@ -22,41 +23,13 @@ struct SettingsView: View {
                     permissionSection
                     startupSection
                     detectionSection
+                    updateSection
                     fileSection
                 }
                 .padding(.horizontal, 26)
                 .padding(.bottom, 26)
             }
         }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .padding(.leading, 2)
-    }
-
-    private func row<Trailing: View>(
-        _ title: String,
-        _ detail: String? = nil,
-        @ViewBuilder trailing: () -> Trailing
-    ) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let detail {
-                    Text(detail)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 12)
-            trailing()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     private func status(_ ok: Bool, _ okText: String, _ ngText: String) -> some View {
@@ -163,6 +136,21 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: アップデートと設定の同期
+
+    private var updateSection: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            heading("アップデートと設定の同期")
+            RowGroup {
+                UpdateRows()
+                if let sync = SettingsSync.shared {
+                    RowDivider()
+                    SyncRows(sync: sync)
+                }
+            }
+        }
+    }
+
     // MARK: 設定ファイル
 
     private var fileSection: some View {
@@ -174,12 +162,87 @@ struct SettingsView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([ConfigStore.fileURL])
                     }
                 }
-                RowDivider()
-                row("バージョン", nil) {
-                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "開発版")
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
+}
+
+/// 版と、新しい版の確かめ方（GitHub の Release）
+private struct UpdateRows: View {
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "開発版"
+        row("バージョン \(version)", updater.currentLabel) {
+            Button("アップデートを確認…") { updater.checkNow() }
+                .disabled(!updater.canCheck)
+        }
+        RowDivider()
+        row("新しい版を自分で確かめる", "起動したときと 1 日 1 回、GitHub の Release に新しい版がないかを確かめます。") {
+            Toggle("新しい版を自分で確かめる", isOn: Binding(
+                get: { updater.checksAutomatically },
+                set: { updater.checksAutomatically = $0 }
+            ))
+            .toggleStyle(.switch)
+            .labelsHidden()
+        }
+    }
+}
+
+/// iCloud Drive での設定の同期と、書き出し・読み込み
+private struct SyncRows: View {
+    @ObservedObject var sync: SettingsSync
+
+    var body: some View {
+        row(
+            "iCloud Drive で設定を同期する",
+            "ルール・キーの入れ替え・ウィンドウの移動・デバイスの別名を、ほかの Mac と同じにします。「置き換えを有効にする」と「ログイン時に起動する」は Mac ごとです。"
+        ) {
+            Toggle("iCloud Drive で設定を同期する", isOn: Binding(get: { sync.isEnabled }, set: { sync.setEnabled($0) }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+        if sync.isEnabled {
+            RowDivider()
+            row("同期の状態", sync.statusText) {
+                Button("いま同期する") { sync.syncNow() }
+            }
+        }
+        RowDivider()
+        row("設定を書き出す・読み込む", "ファイルにして、ほかの Mac に渡したり、バックアップから戻したりします。") {
+            HStack(spacing: 8) {
+                Button("書き出す…") { sync.exportSettings() }
+                Button("読み込む…") { sync.importSettings() }
+            }
+        }
+    }
+}
+
+private func heading(_ title: String) -> some View {
+    Text(title)
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 2)
+}
+
+private func row<Trailing: View>(
+    _ title: String,
+    _ detail: String? = nil,
+    @ViewBuilder trailing: () -> Trailing
+) -> some View {
+    HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let detail {
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        Spacer(minLength: 12)
+        trailing()
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
 }

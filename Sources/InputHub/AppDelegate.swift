@@ -1,11 +1,14 @@
+import AppCommon
 import AppKit
 import Carbon
 import Combine
 import InputHubCore
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let state = AppState()
+    private var sync: SettingsSync?
     private var statusItem: NSStatusItem?
     private var window: NSWindow?
     private var stateObserver: AnyCancellable?
@@ -31,9 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
 
+        AppCommon.configure(AppIdentity(
+            displayName: "InputHub", appBundleName: "InputHub.app", assetName: "InputHub.zip",
+            supportFolderName: "InputHub", settingsName: "InputHub",
+            // 更新して起動し直すときは、ウインドウを開かずにメニューバーだけで起動する
+            relaunchArguments: ["--no-window"]
+        ))
         buildMainMenu()
         setUpStatusItem()
         state.start()
+        startSync()
+        Updater.shared.start()
         stateObserver = state.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateStatusIcon() }
@@ -73,6 +84,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         endutxent()
         guard let loginTime else { return false }
         return Date().timeIntervalSince1970 - loginTime < 120
+    }
+
+    // MARK: 設定の同期
+
+    /// ルール・キーの入れ替え・ウィンドウの移動・デバイスの別名を、iCloud Drive でほかの Mac と同じにする。
+    /// 「置き換えを有効にする」は Mac ごとの設定なので、同期するファイルには入れない。
+    private func startSync() {
+        let state = self.state
+        let sync = SettingsSync(
+            // 古い版の InputHub が読み落とす形に設定を変えたら上げる（古い版は、その設定を読まず、上書きもしない）
+            settingsVersion: 1,
+            snapshot: {
+                guard let data = try? state.config.encoded(),
+                      var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                else { return nil }
+                object.removeValue(forKey: "isEnabled")
+                return try? JSONSerialization.data(withJSONObject: object)
+            },
+            apply: { data in
+                let incoming = try Config.decode(from: data)
+                // この版では読めないルールがある（新しい版の InputHub で作った）なら、読める分だけで置き換えない
+                let ruleCount = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["rules"] as? [Any])?.count ?? 0
+                if incoming.version > Config().version || ruleCount > incoming.rules.count {
+                    throw NewerSettingsError()
+                }
+                state.applySyncedConfig(incoming)
+            },
+            // まだ何も設定していなければ、初めて同期するときに聞かずに iCloud の設定を使う
+            isPristine: {
+                let config = state.config
+                return config.rules.isEmpty && config.keyMaps.isEmpty && config.aliases.isEmpty
+                    && config.windowMove == WindowMoveSettings()
+            }
+        )
+        state.onConfigChanged = { [weak sync] in sync?.localDidChange() }
+        sync.start()
+        self.sync = sync
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -189,6 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(login)
         menu.addItem(.separator())
 
+        if let syncItem = AppCommonMenu.syncItem() { menu.addItem(syncItem) }
+        menu.addItem(AppCommonMenu.updateItem())
+        menu.addItem(.separator())
+
         let quit = NSMenuItem(title: "InputHub を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         menu.addItem(quit)
     }
@@ -213,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "InputHub について", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(AppCommonMenu.updateItem())
         appMenu.addItem(.separator())
         let open = appMenu.addItem(withTitle: "設定を開く…", action: #selector(showMainWindow), keyEquivalent: ",")
         open.target = self

@@ -26,7 +26,7 @@ if let index = arguments.firstIndex(of: "--login-item"), arguments.count > index
 
 // メニューバー常駐アプリとして起動する（設定ウインドウを開いている間だけ Dock に出る）
 let app = NSApplication.shared
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

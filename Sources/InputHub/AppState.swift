@@ -102,6 +102,8 @@ final class AppState: ObservableObject {
     private var tickCount = 0
     private var saveWorkItem: DispatchWorkItem?
     private var isLoaded = false
+    /// 設定が変わったとき（iCloud Drive でほかの Mac と同期するため。読み込みが済んでから）
+    var onConfigChanged: (() -> Void)?
     private var monitorActive = false
 
     init(demo: Bool = false) {
@@ -332,6 +334,16 @@ final class AppState: ObservableObject {
         let work = DispatchWorkItem { ConfigStore.save(snapshot) }
         saveWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+        onConfigChanged?()
+    }
+
+    /// ほかの Mac から届いた設定や、読み込んだ設定を入れる。「置き換えを有効にする」は、この Mac のまま。
+    /// この Mac で覚えたデバイスの名前は残す（同じデバイスは、届いた名前を使う）
+    func applySyncedConfig(_ incoming: Config) {
+        var updated = incoming
+        updated.isEnabled = config.isEnabled
+        updated.knownSources = config.knownSources.merging(incoming.knownSources) { _, received in received }
+        config = updated
     }
 
     func flushPendingSave() {

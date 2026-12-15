@@ -11,9 +11,15 @@
 #   （Apple Development など）があればそれで署名するので、作り直しても許可はそのまま残る。
 #   無ければアドホック署名になり、作り直すたびに許可の付け直しが必要になる。
 #   CODESIGN_IDENTITY で証明書を指定でき、CODESIGN_IDENTITY=- でアドホック署名を強制できる。
+#   アプリの中から更新するときも、新しい版がいま動いている InputHub と同じ証明書で署名されているかを確かめるので、
+#   アドホック署名の版は、アプリの中から更新できない。
+#
+# 版の番号（CFBundleVersion）は、いまのコミットの日時（UTC、例 20261214.063012）にし、更新を探しに行く
+# GitHub のリポジトリを origin の URL から入れる（scripts/app-version.sh）。Release に上げるときは scripts/release.sh。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/app-version.sh
 
 APP="build/InputHub.app"
 INSTALL_DIR="/Applications"
@@ -39,6 +45,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/InputHub"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+app_stamp_info "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 echo "▸ 署名"
@@ -70,7 +77,8 @@ else
   echo "  アドホック署名です（作り直すたびにアクセシビリティの許可を付け直す必要があります）"
 fi
 codesign --verify --strict "$APP"
-echo "✓ $APP"
+echo "✓ $APP（版 $APP_BUILD${APP_COMMIT:+、コミット $APP_COMMIT}）"
+[ -n "$APP_REPOSITORY" ] || echo "  （origin が GitHub ではないため、このアプリは新しい版を探しません）"
 
 if [ "${1:-}" = "--install" ]; then
   shift
