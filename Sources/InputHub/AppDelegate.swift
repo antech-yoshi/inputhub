@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let image = NSImage(systemSymbolName: name, accessibilityDescription: "InputHub")
         image?.isTemplate = true
         button.image = image
-        button.toolTip = "InputHub"
+        // アイコンにはヒント（toolTip）を付けない。macOS 27.2 では、メニューバーのアイコンのヒントが画面に残り、付け直すとポインターの位置へ移って、画面の途中に出たままになることがあるため
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
